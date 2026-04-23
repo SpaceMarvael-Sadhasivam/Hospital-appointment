@@ -1,302 +1,220 @@
-# 🎓 Course Lead Qualification Voice Agent
+# Hospital Appointment Booking Voice Agent
 
-A voice-based conversational AI agent that qualifies education leads through intelligent dialogue.
+A Python voice agent for booking hospital appointments through a microphone-based conversation. The app records the user's speech, transcribes it with Deepgram STT, runs a rule-based appointment booking flow, speaks the response with Deepgram TTS, and stores confirmed appointments in `appointments.json`.
 
-## 🎯 Features
+## What It Does
 
-✅ **Voice Input/Output** - Real-time audio conversation  
-✅ **Intent Recognition** - Detects student interests, objections, and readiness  
-✅ **Policy Engine** - Enforces qualification rules (no early selling, respects decision authority)  
-✅ **State Management** - Tracks lead profile, constraints, and qualification stage  
-✅ **Multi-language Support** - Supports English, Hindi, Tamil, Telugu, Kannada, Malayalam  
-✅ **Memory & Context** - Maintains conversation history per session  
-✅ **Async Architecture** - Non-blocking audio processing  
+- Records microphone input until silence is detected.
+- Transcribes speech using Deepgram `nova-2`.
+- Guides the caller through appointment booking.
+- Collects department, doctor, date, time slot, and patient name.
+- Can answer consultation-fee questions for known doctors.
+- Saves confirmed bookings to a local JSON file.
+- Plays agent responses through Deepgram Aura TTS.
 
----
+## Current Conversation Flow
 
-## 📋 Project Structure
-
-```
-course-lead-qualification-agent/
-├── agent/              # Core agent logic
-│   ├── agent.py        # Main orchestration
-│   ├── state.py        # Lead state model
-│   ├── intent.py       # Intent classification
-│   ├── policy_engine.py # Qualification rules
-│   ├── router.py       # Action routing
-│   ├── slots.py        # Slot definitions
-│   └── response_template.py # Response templates
-│
-├── llm/                # Language models
-│   └── groq_client.py  # Groq LLM integration
-│
-├── stt/                # Speech-to-text
-│   ├── stt_adapter.py          # Abstract interface
-│   ├── deepgram_stt.py         # Deepgram STT
-│   ├── deepgram_streaming_stt.py # Streaming STT
-│   └── streaming_events.py     # Event types
-│
-├── tts/                # Text-to-speech
-│   ├── tts_adapter.py  # Abstract interface
-│   └── voice_map.py    # Voice configurations
-│
-├── audio/              # Audio I/O
-│   ├── recorder.py     # Audio recording
-│   └── playback.py     # Audio playback
-│
-├── memory/             # Session memory
-│   └── memory.py       # Conversation history
-│
-├── language/           # Language processing
-│   ├── detect_language.py
-│   ├── indic_phonetic.py
-│   └── roman_to_native.py
-│
-├── tests/              # Test suite
-│   ├── test_lead_qualification.py
-│   └── test_agent_flow.py
-│
-├── main.py             # Voice agent entry point
-├── requirements.txt    # Dependencies
-├── .env.example        # Environment template
-└── README.md           # This file
+```text
+User speaks
+  -> audio/recorder.py records WAV audio
+  -> stt/deepgram_stt.py transcribes the WAV bytes
+  -> hospital_agent/agent.py updates the booking state
+  -> hospital_agent/availability.py provides doctors and slots
+  -> hospital_agent/storage.py saves confirmed bookings
+  -> tts/deepgram_tts.py converts the reply to audio
+  -> audio/playback.py plays the response
 ```
 
----
+The main entry point is `main.py`, which creates `HospitalVoiceAgent` and runs the loop.
 
-## 🚀 Quick Start
+## Project Structure
 
-### 1. **Install Dependencies**
+```text
+.
+|-- main.py                         # Voice-agent entry point
+|-- appointments.json               # Local appointment storage
+|-- requirements.txt                # Python dependencies
+|-- verify_setup.py                 # Environment/setup checker
+|-- audio/
+|   |-- recorder.py                 # Silence-based microphone recording
+|   `-- playback.py                 # PCM audio playback
+|-- hospital_agent/
+|   |-- agent.py                    # Rule-based appointment state machine
+|   |-- availability.py             # Doctor, fee, and slot data
+|   |-- intent.py                   # Intent and entity extraction helpers
+|   |-- state.py                    # Conversation states
+|   |-- storage.py                  # JSON appointment persistence
+|   `-- response.py                 # Extra response templates
+|-- memory/
+|   `-- memory.py                   # Per-session conversation history
+|-- stt/
+|   `-- deepgram_stt.py             # Deepgram speech-to-text adapter
+|-- tts/
+|   |-- deepgram_tts.py             # Deepgram text-to-speech adapter
+|   `-- local_tts.py                # Offline pyttsx3 adapter, not used by main.py
+|-- llm/
+|   `-- groq_client.py              # Legacy course-lead LLM code, not used by main.py
+`-- tests/                          # Old course-lead tests; currently not aligned with this app
+```
 
-```bash
+## Requirements
+
+- Python 3.10 or newer recommended.
+- A working microphone and speaker.
+- A Deepgram API key.
+- PortAudio support for `sounddevice`.
+
+On Windows, if `sounddevice` cannot access audio devices, install the correct audio drivers and verify that your microphone is available to desktop applications.
+
+## Setup
+
+Create and activate a virtual environment:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```powershell
 pip install -r requirements.txt
 ```
 
-### 2. **Configure Environment**
+Create a `.env` file in the project root:
 
-Copy `.env.example` to `.env` and add your API keys:
-
-```bash
-cp .env.example .env
+```env
+DEEPGRAM_API_KEY=your_deepgram_api_key_here
 ```
 
-Edit `.env`:
-```
-GROQ_API_KEY=your_groq_api_key
-DEEPGRAM_API_KEY=your_deepgram_api_key
-```
+`main.py` only requires `DEEPGRAM_API_KEY`. The `GROQ_API_KEY` setting belongs to legacy code and is not needed for the current hospital appointment voice agent.
 
-### 3. **Run the Voice Agent**
+## Run
 
-```bash
+```powershell
 python main.py
 ```
 
-The agent will:
-- Listen for voice input (5 seconds)
-- Transcribe using Deepgram
-- Process through qualification logic
-- Generate response
-- Play back (TTS support coming)
+The agent starts with:
 
----
-
-## 🔄 Agent Flow
-
-```
-User speaks
-    ↓
-[STT] Deepgram transcribes audio
-    ↓
-[AGENT] Detects intent from text
-    ↓
-[STATE] Updates lead profile
-    ↓
-[POLICY] Decides next action based on rules
-    ↓
-[ROUTER] Maps action to response template
-    ↓
-[RESPONSE] Renders personalized message
-    ↓
-[MEMORY] Stores in conversation history
-    ↓
-[TTS] Synthesizes speech (audio playback)
+```text
+Hello, this is the hospital appointment desk. How may I help you today?
 ```
 
----
+Speak after the prompt. Recording stops when silence is detected, when no speech starts within the start timeout, or when the maximum recording time is reached.
 
-## 💡 Key Concepts
+## Example Booking
 
-### **Intent Recognition**
-- `INTERESTED` - Clear curiosity or engagement
-- `PARTIALLY_INTERESTED` - Exploring, early-stage
-- `PRICE_SENSITIVE` - Cost concerns
-- `NEEDS_DECISION_SUPPORT` - Parents/guardians involved
-- `NOT_INTERESTED` - Explicit disinterest
-- `READY_FOR_COUNSELLOR` - Wants to talk to admissions
+```text
+Agent: Hello, this is the hospital appointment desk. How may I help you today?
+User: I want to book an appointment with cardiology.
+Agent: let me look the Available doctors in this department are Dr. Kumar, Dr. Mehta, Dr. Shah. Do you have a preferred doctor?
 
-### **Policy Engine Rules**
-- **No early selling** - Never push pricing or urgency
-- **Qualification-first** - Gather information before handoff
-- **Respect decision authority** - Different handling for 18+ vs. parent-dependent
-- **Soft on objections** - Empathetic handling of concerns
+User: I want the most experienced doctor.
+Agent: Dr. Kumar has 15 years of experience and is the most experienced doctor in this department. Would you like to book an appointment with Dr. Kumar?
 
-### **Lead State Tracking**
-- Academic background (student/working)
-- Experience level (beginner/intermediate)
-- Course interest (AI, ML, etc.)
-- Learning goal (exploration/build/career)
-- Budget sensitivity (high/medium/low)
-- Timeline (now/later/unclear)
-- Decision maker (self/parents)
+User: Yes.
+Agent: Dr. Kumar is available. Do you have a specific date you would like to visit?
 
----
+User: Tomorrow.
+Agent: Available slots on 2026-04-22 are 9:00 AM, 10:30 AM, 2:00 PM. Which one works?
 
-## 🧪 Run Tests
+User: 9 AM is fine.
+Agent: May I have the patient's full name to confirm the booking?
 
-```bash
-pytest tests/ -v
+User: Patient name is Rahul Sharma.
+Agent: Your appointment is confirmed. Your appointment ID is APT-YYYYMMDDHHMMSS. We look forward to seeing you.
 ```
 
-Test cases cover:
-- ✅ Exploratory student flow (no handoff until qualified)
-- ✅ Price-sensitive lead handling (no pressure)
-- ✅ Not-interested exit (polite, no follow-up)
-- ✅ Counsellor handoff (only when fully qualified)
-- ✅ Parent decision authority (special handling)
+## Supported Booking Data
 
----
+Doctor availability is stored in `hospital_agent/availability.py`.
 
-## 🔧 Configuration
+Currently populated departments:
 
-### Audio Settings
+- `Cardiology`
+- `General`
+
+Cardiology doctors:
+
+- `Dr. Kumar`, 15 years experience, 800 rupees
+- `Dr. Mehta`, 8 years experience, 600 rupees
+- `Dr. Shah`, 4 years experience, 400 rupees
+
+General doctors:
+
+- `Dr. Sharma`, 12 years experience, 500 rupees
+- `Dr. Verma`, 6 years experience, 350 rupees
+
+## Configuration
+
+Main voice settings are defined in `main.py`:
+
 ```python
-SAMPLE_RATE = 16000  # Deepgram nova-2 expects 16kHz
-RECORDING_DURATION = 5  # seconds per turn
+SilenceRecorder(
+    start_timeout_ms=5000,
+    silence_threshold=350.0,
+    silence_duration_ms=900,
+    max_record_ms=12000,
+)
 ```
 
-### LLM Settings
-```python
-MODEL = "llama-3.1-8b-instant"  # Groq
-TEMPERATURE = 0.2  # Conservative responses
-```
+Audio settings:
 
-### TTS Voices
-```python
-VOICE_MAP = {
-    "en": "en-US-1",
-    "hi": "hi_female_1",
-    "ta": "ta_female_1",
-    "te": "te_female_1",
-    "kn": "kn_female_1",
-    "ml": "ml_female_1"
+- Recording sample rate: `16000`
+- Playback sample rate: `24000`
+- STT model: Deepgram `nova-2`
+- TTS model: Deepgram `aura-asteria-en`
+
+## Appointment Storage
+
+Confirmed appointments are appended to `appointments.json`:
+
+```json
+{
+  "appointment_id": "APT-20260421143000",
+  "patient_name": "Rahul Sharma",
+  "doctor": "Dr. Kumar",
+  "department": "Cardiology",
+  "date": "2026-04-22",
+  "time": "9:00 AM",
+  "status": "CONFIRMED"
 }
 ```
 
----
+## Troubleshooting
 
-## 📊 Example Conversation
+Check that your `.env` file exists and contains:
 
-```
-🎙️ Listening for 5 seconds...
-👤 You: I'm a first-year student exploring AI... I'm not sure if I should commit yet.
-
-🤖 Agent: That makes sense. At this stage, many students are just exploring 
-and trying to understand what's worth learning before committing to anything.
-What made you interested in AI in the first place?
-
-🎙️ Listening for 5 seconds...
-👤 You: I'm just curious about learning practical skills, but my parents need to be involved.
-
-🤖 Agent: Just to make sure I guide you correctly — for longer programs or paid courses, 
-do you usually decide on your own, or would you involve your parents?
-
-🎙️ Listening for 5 seconds...
-👤 You: My parents would decide. I should discuss with them first.
-
-🤖 Agent: Thanks for sharing all of that. I'll pass this information to our admissions team, 
-and they can guide you further whenever you feel ready.
+```env
+DEEPGRAM_API_KEY=your_deepgram_api_key_here
 ```
 
----
+List available audio devices:
 
-## 🛠️ Development
-
-### Adding New Intents
-Edit `agent/intent.py`:
-```python
-class Intent(Enum):
-    YOUR_NEW_INTENT = auto()
+```powershell
+python -c "import sounddevice as sd; print(sd.query_devices())"
 ```
 
-### Adding Policy Rules
-Edit `agent/policy_engine.py`:
-```python
-if intent == Intent.YOUR_NEW_INTENT:
-    # Your logic here
-    return PolicyAction.YOUR_ACTION
-```
+Common issues:
 
-### Adding Response Templates
-Edit `agent/response_template.py`:
-```python
-RESPONSES = {
-    "your_key": "Your response text here..."
-}
-```
+- Empty transcription: check microphone permissions, input volume, and Deepgram key.
+- No playback: check speaker output device and `sounddevice` installation.
+- `DEEPGRAM_API_KEY not set in .env`: create `.env` in the same folder as `main.py`.
+- Doctor not found: the selected doctor must exist in `hospital_agent/availability.py`.
 
----
+## Current Limitations
 
-## 🚨 Troubleshooting
+- The active booking flow is rule-based; `llm/groq_client.py` is not used by `main.py`.
+- `tests/test_lead_qualification.py` still targets the old course lead qualification project and needs to be rewritten for this hospital agent.
+- Reschedule and cancellation states exist in `hospital_agent/state.py`, but the active flow does not implement them yet.
+- Department extraction recognizes more names than the availability table currently contains.
+- Appointment data is stored in a local JSON file, not a database.
 
-### Audio issues
-```bash
-# Test if audio device is working
-python -c "import sounddevice; print(sounddevice.query_devices())"
-```
+## Development Notes
 
-### API key errors
-```bash
-# Make sure .env is in the project root
-cat .env | grep GROQ_API_KEY
-cat .env | grep DEEPGRAM_API_KEY
-```
+To add a new department or doctor, edit `AVAILABILITY` in `hospital_agent/availability.py`.
 
-### No transcription
-- Check recording volume
-- Verify Deepgram API key is valid
-- Test: `python -c "from stt.deepgram_stt import DeepgramSTT"`
+To add new booking language, update the extractor helpers in `hospital_agent/intent.py`.
 
----
-
-## 📚 API Documentation
-
-### CourseLeadAgent
-```python
-agent = CourseLeadAgent(memory, policy_engine, router)
-response = agent.handle_input(text)  # Process user input
-```
-
-### VoiceLeadAgent (Main)
-```python
-agent = VoiceLeadAgent()
-asyncio.run(agent.run())  # Start event loop
-```
-
-### DeepgramSTT
-```python
-stt = DeepgramSTT()
-text, result = await stt.transcribe_audio(audio_np)
-```
-
----
-
-## 📄 License
-
-Proprietary - Internal Use Only
-
----
-
-## 💬 Support
-
-For issues or questions, contact the development team.
+To change the voice or sample rate, update `tts/deepgram_tts.py` and keep `AudioPlayer(sample_rate=24000)` in sync with the TTS output.

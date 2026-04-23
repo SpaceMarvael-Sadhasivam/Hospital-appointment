@@ -11,9 +11,9 @@ class DeepgramTTS:
     def __init__(self, api_key: str):
         self.client = DeepgramClient(api_key)
 
-    def synthesize(self, text: str) -> bytes:
+    def synthesize_stream(self, text: str, player) -> None:
         """
-        Convert text to speech and return raw PCM audio bytes
+        Convert text to speech and play chunks IMMEDIATELY as they download.
         """
         options = SpeakOptions(
             model="aura-asteria-en",
@@ -25,15 +25,6 @@ class DeepgramTTS:
             {"text": text},
             options
         )
-
-        # ✅ AUDIO IS ONLY IN response.stream
-        audio_bytes = b""
-
-        for chunk in response.stream:
-            if isinstance(chunk, (bytes, bytearray)):
-                audio_bytes += chunk
-
-        if not audio_bytes:
-            raise RuntimeError("Deepgram TTS returned empty audio stream")
-
-        return audio_bytes
+        
+        # Pass the stream directly to the audio player
+        player.play_stream(response.stream)

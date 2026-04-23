@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 def is_booking(text: str) -> bool:
     return any(
         k in text for k in
-        ["book", "appointment", "consult", "visit doctor"]
+        ["book", "appointment", "consult", "visit doctor", "looking for", "need a doctor", "see a doctor"]
     )
 
 
@@ -58,7 +58,8 @@ def extract_department(text: str):
     ]
 
     for dept in departments:
-        if dept in text:
+        # Use regex word boundaries to prevent 'ent' matching 'appointment'
+        if re.search(r'\b' + re.escape(dept) + r'\b', text):
             return dept.title()
 
     return None

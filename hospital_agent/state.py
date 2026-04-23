@@ -18,4 +18,7 @@ class ConversationState(Enum):
     RESCHEDULE_FLOW = "reschedule_flow"
     CANCEL_FLOW = "cancel_flow"
 
+    # Phase 2: routes ambiguous queries to LLM
+    LLM_FALLBACK = "llm_fallback"
+
     CLOSE = "close"

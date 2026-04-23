@@ -1,7 +1,13 @@
 """
-Hospital Appointment Booking Voice Agent
-Deepgram STT + Deepgram TTS
-Silence-based recording
+Hospital Appointment Booking Voice Agent — Phase 1
+===================================================
+Deepgram STT + Deepgram TTS + asyncpg PostgreSQL
+
+Changes from original:
+- asyncpg pool initialised at startup, closed at shutdown
+- Pool passed into HospitalAppointmentAgent
+- agent.handle_input() is now awaited (async)
+- Latency tracking placeholders added (activated in Phase 4)
 """
 
 import os
@@ -17,29 +23,35 @@ from audio.playback import AudioPlayer
 from stt.deepgram_stt import DeepgramSTT
 from tts.deepgram_tts import DeepgramTTS
 
+from db.pool import init_pool, get_pool, close_pool
 
-# ------------------------------------------------------
+from metrics.tracker import MetricsBucket, LatencyTracker
+from metrics.logger import log_conversation
+import time
+
+
+# ──────────────────────────────────────────────────────────────
 # Environment
-# ------------------------------------------------------
+# ──────────────────────────────────────────────────────────────
 
 load_dotenv()
 
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY")
-
 if not DEEPGRAM_API_KEY:
     raise RuntimeError("DEEPGRAM_API_KEY not set in .env")
 
 
-# ------------------------------------------------------
+# ──────────────────────────────────────────────────────────────
 # Voice Agent
-# ------------------------------------------------------
+# ──────────────────────────────────────────────────────────────
 
 class HospitalVoiceAgent:
     def __init__(self):
         self.memory = ConversationMemory()
         self.memory.start_session("hospital_session_001")
 
-        self.agent = HospitalAppointmentAgent(memory=self.memory)
+        pool = get_pool()
+        self.agent = HospitalAppointmentAgent(pool=pool, memory=self.memory)
 
         self.recorder = SilenceRecorder(
             start_timeout_ms=5000,
@@ -54,101 +66,127 @@ class HospitalVoiceAgent:
 
         self.no_response_count = 0
 
-    # --------------------------------------------------
+    # ──────────────────────────────────────────────────────────
+    # TTS
+    # ──────────────────────────────────────────────────────────
 
-    async def speak(self, text: str):
-        """
-        Speak text with precise sentence-level pauses
-        """
+    async def speak(self, text: str, bucket: MetricsBucket = None) -> None:
+        """Synthesize and play text. Splits on 'let me check' for natural pacing."""
         print(f"\n🤖 AGENT: {text}")
 
         lower = text.lower()
-        trigger = "let me check the availability"
+        trigger = "let me check"
 
         if trigger in lower:
-            # Find the end of the sentence that contains the trigger
             start = lower.find(trigger)
             sentence_end = text.find(".", start)
 
             if sentence_end != -1:
-                sentence_end += 1  # include the period
+                sentence_end += 1
+                first_part = text[:sentence_end].strip()
+                rest = text[sentence_end:].strip()
 
-                first_sentence = text[:sentence_end].strip()
-                remaining_text = text[sentence_end:].strip()
+                if bucket:
+                    async with LatencyTracker("tts", bucket):
+                        self.tts.synthesize_stream(first_part, self.player)
+                else:
+                    self.tts.synthesize_stream(first_part, self.player)
+                
+                await asyncio.sleep(0.8)
 
-                # 1️⃣ Speak the full acknowledgment sentence
-                audio = self.tts.synthesize(first_sentence)
-                self.player.play(audio)
-
-                # ⏱️ 1-second pause AFTER sentence completion
-                await asyncio.sleep(1)
-
-                # 2️⃣ Speak the remaining content (if any)
-                if remaining_text:
-                    audio = self.tts.synthesize(remaining_text)
-                    self.player.play(audio)
-
+                if rest:
+                    if bucket:
+                        async with LatencyTracker("tts", bucket):
+                            self.tts.synthesize_stream(rest, self.player)
+                    else:
+                        self.tts.synthesize_stream(rest, self.player)
                 return
 
-        # Default behavior
-        audio = self.tts.synthesize(text)
-        self.player.play(audio)
-
-    # --------------------------------------------------
-
-    async def listen_and_transcribe(self) -> str:
-        print("🎙️ Listening for user speech...")
-        audio_bytes = self.recorder.record()
-
-        print("🧠 Transcribing user speech...")
-        transcript = self.stt.transcribe(audio_bytes).strip()
-
-        if transcript:
-            print(f"📝 STT RESULT: {transcript}")
+        if bucket:
+            async with LatencyTracker("tts", bucket):
+                self.tts.synthesize_stream(text, self.player)
         else:
-            print("📝 STT RESULT: <empty>")
+            self.tts.synthesize_stream(text, self.player)
 
-        return transcript
+    # ──────────────────────────────────────────────────────────
+    # STT
+    # ──────────────────────────────────────────────────────────
 
-    # --------------------------------------------------
+    # listen_and_transcribe method removed, integrated directly into loop
 
-    async def run(self):
+    # ──────────────────────────────────────────────────────────
+    # MAIN LOOP
+    # ──────────────────────────────────────────────────────────
+
+    async def run(self) -> None:
         print("=" * 60)
-        print("🏥 Hospital Appointment Booking Voice Agent")
+        print("🏥  CityCare Hospital — Appointment Voice Agent")
         print("=" * 60)
 
         await self.speak(
-            "Hello, this is the hospital appointment desk. "
+            "Hello, this is CityCare Hospital appointment desk. "
             "How may I help you today?"
         )
 
         while True:
-            user_text = await self.listen_and_transcribe()
+            print("🎙️  Listening...")
+            audio_bytes = self.recorder.record()
+
+            # Start of latency measurements AFTER speech finishes
+            bucket = MetricsBucket()
+            turn_start = time.perf_counter()
+
+            print("🧠 Transcribing...")
+            async with LatencyTracker("stt", bucket):
+                user_text = await self.stt.transcribe(audio_bytes)
+                if isinstance(user_text, str):
+                    user_text = user_text.strip()
 
             if not user_text:
                 self.no_response_count += 1
-
                 if self.no_response_count == 1:
-                    await self.speak("Hello, can you hear me?")
+                    await self.speak("Hello, can you hear me?", bucket=None)
                     continue
-
                 if self.no_response_count >= 2:
-                    print("👋 Call ended.")
+                    print("👋 Call ended — no response.")
                     break
+                continue
 
             self.no_response_count = 0
-            print(f"\n👤 HUMAN: {user_text}")
+            print(f"\n👤 USER: {user_text}")
 
-            response = self.agent.handle_input(user_text)
-            await self.speak(response)
+            # agent.handle_input is now async
+            async with LatencyTracker("llm", bucket):
+                response = await self.agent.handle_input(user_text)
+                
+            await self.speak(response, bucket)
+            
+            total_ms = (time.perf_counter() - turn_start) * 1000
+            await log_conversation(
+                pool=get_pool(),
+                session_id="hospital_session_001",
+                user_id=None,
+                user_input=user_text,
+                agent_response=response,
+                bucket=bucket,
+                total_ms=total_ms
+            )
 
 
-# ------------------------------------------------------
+# ──────────────────────────────────────────────────────────────
 # Entrypoint
-# ------------------------------------------------------
+# ──────────────────────────────────────────────────────────────
+
+async def main() -> None:
+    await init_pool()
+    try:
+        await HospitalVoiceAgent().run()
+    finally:
+        await close_pool()
+
 
 if __name__ == "__main__":
     try:
-        asyncio.run(HospitalVoiceAgent().run())
+        asyncio.run(main())
     except KeyboardInterrupt:
         print("\n👋 Call ended.")
